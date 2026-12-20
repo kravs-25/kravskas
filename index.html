@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="nl" class="app-schil" data-thema="kravskas">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kravskas</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kravskas">
+<meta name="theme-color" content="">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,700;12..96,800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="syztem.css">  <!-- Kage Syztem 1.7: niet aanpassen in deze app -->
+<link rel="stylesheet" href="thema.css">  <!-- Kravskas: kleur = potje -->
+</head>
+<body>
+<div id="scroller"><div class="wrap">
+  <header class="top">
+    <button type="button" class="back" id="terug" data-act="terug" hidden><svg data-icoon="pijl-links" aria-hidden="true"></svg><span id="terug-tekst"></span></button>
+    <div class="toprow"><div>
+      <button type="button" class="schakelaar" id="schakelaar" aria-haspopup="menu" aria-expanded="false"><h1 id="schakel-titel">Samen</h1><span class="pijl"><svg data-icoon="pijl-onder" aria-hidden="true"></svg></span></button>
+      <h1 id="title" hidden></h1>
+      <div class="schermmenu" id="schermmenu" role="menu" hidden></div>
+    </div><div class="kop-knoppen" id="topextra"></div></div>
+  </header>
+  <main id="main"></main>
+</div></div>
+
+<button type="button" class="actieknop" id="actieknop" data-act="nieuw" aria-label="Toevoegen"><svg data-icoon="plus" aria-hidden="true"></svg></button>
+
+<div id="venster" class="sheet-wrap" hidden>
+  <div class="sheet-bg" data-act="sluit"></div>
+  <div class="sheet" role="dialog" aria-modal="true" tabindex="-1">
+    <button type="button" class="close" data-act="sluit" aria-label="Sluiten"><svg data-icoon="kruis" aria-hidden="true"></svg></button>
+    <div id="venster-inhoud"></div>
+  </div>
+</div>
+<div id="bevestig" class="sheet-wrap" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toast-text"></span><button type="button" id="toast-btn" hidden></button></div>
+
+<script>
+/* ================= Verbinding met het loket (Apps Script) =================
+   Het adres van de Apps Script-webapp (eindigt op /exec). Leeg = previewmodus met demo.js.
+   Het loket ziet aan de code wie je bent en stuurt alleen wat van jou of van samen is. */
+const API_URL = 'https://script.google.com/macros/s/AKfycbxLhtxKtrJLjqGVkeztmfkAFXvJMLAgEl0s08382o9gx4oQQAnd86gSKqlGucshyncgYA/exec';
+
+(function () {
+  if (!API_URL) return;
+  window.API_MODUS = true;
+  const KEY = 'kravskas-code', STAND = 'kravskas-stand';
+  const code = () => { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
+  function vraagCode(melding) {
+    if (document.getElementById('code-scherm')) return;
+    const w = document.createElement('div');
+    w.id = 'code-scherm'; w.className = 'codescherm';
+    w.innerHTML = `<form class="code-kaart">
+        <img src="icon-180.png" alt="" width="72" height="72">
+        <h2>Kravskas</h2>
+        <p>${melding || 'Voer je eigen code in.'}</p>
+        <input class="field" id="code-invoer" type="password" autocomplete="current-password" placeholder="Jouw code" aria-label="Jouw code">
+        <button class="btn wide" type="submit">Openen</button>
+      </form>`;
+    document.body.appendChild(w);
+    const inp = w.querySelector('#code-invoer');
+    w.querySelector('form').addEventListener('submit', e => {
+      e.preventDefault(); e.stopPropagation();
+      const v = inp.value.trim(); if (!v) return;
+      // De bewaarde stand hoort bij de vorige code: weg ermee, anders ziet de een heel even de gegevens van de ander
+      try { localStorage.removeItem(STAND); localStorage.setItem(KEY, v); } catch (err) {}
+      location.reload();
+    }, true);
+    inp.focus();
+  }
+  window.LOKET = async function (actie, ...args) {
+    if (!code()) { vraagCode(); throw new Error('Geen code ingevoerd'); }
+    const r = await fetch(API_URL, { method: 'POST', redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ sleutel: code(), actie, args }) });
+    const d = await r.json();
+    if (d.fout === 'sleutel') {
+      try { localStorage.removeItem(KEY); localStorage.removeItem(STAND); } catch (e) {}
+      vraagCode('Die code klopt niet. Probeer het opnieuw.');
+      throw new Error('Onjuiste code');
+    }
+    if (d.fout) throw new Error(d.fout);
+    return d.data;
+  };
+})();
+</script>
+<script>
+/* ================= De app ================= */
+document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+
+/* ---------- Iconen: één plek, eigen set (Kage Syztem, hoofdstuk 7) ---------- */
+const ICONEN = {
+  'potje': '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="2.5" width="12" height="3.6" rx="1.6"/><path d="M7.5 7.6h9a3.5 3.5 0 0 1 3.5 3.5v6.4a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-6.4a3.5 3.5 0 0 1 3.5-3.5z"/></svg>',
+  'persoon': '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.6" r="4.6"/><path d="M4 20a8 6.6 0 0 1 16 0 1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 20z"/></svg>',
+  'personen': '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="8.6" cy="8.2" r="4"/><path d="M1.8 19.2a6.8 6 0 0 1 13.6 0 1.3 1.3 0 0 1-1.3 1.3h-11a1.3 1.3 0 0 1-1.3-1.3z"/><circle cx="17" cy="9.4" r="3.1"/><path d="M16.4 13.9a5.8 5.4 0 0 1 5.9 5.3 1.3 1.3 0 0 1-1.3 1.3h-3.9a8.6 8.6 0 0 0-.7-6.6z"/></svg>',
+  'pijl-rechts': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
+  'pijl-links': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>',
+  'prullenbak': '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="5" width="16" height="2.6" rx="1.3"/><rect x="9" y="2.5" width="6" height="3" rx="1.2"/><path d="M6 9h12l-1 10.2a2 2 0 0 1-2 1.8H9a2 2 0 0 1-2-1.8z"/></svg>',
+  'plus': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  'potlood': '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.2 4.3a2.5 2.5 0 0 1 3.5 0l1 1a2.5 2.5 0 0 1 0 3.5L9.4 19.1 4 20l.9-5.4z"/></svg>',
+  'min': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h14"/></svg>',
+  'pijl-onder': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
+  'kruis': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+};
+const ico = (naam, attrs = '') => attrs ? ICONEN[naam].replace('<svg ', `<svg ${attrs} `) : ICONEN[naam];
+document.querySelectorAll('svg[data-icoon]').forEach(el => { el.outerHTML = ico(el.dataset.icoon, el.hasAttribute('aria-hidden') ? 'aria-hidden="true"' : ''); });
+
+/* ---------- Hulpjes ---------- */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nieuwId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const euro = n => '€' + Number(n || 0).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const euroRond = n => '€' + Math.round(Number(n || 0)).toLocaleString('nl-NL');
+/** Leest "17,99", "17.99" en "1.250,50". */
+const leesBedrag = v => { const t = String(v).replace(/[€\s]/g, ''), n = Number(/^-?\d*\.\d{1,2}$/.test(t) ? t : t.replace(/\./g, '').replace(',', '.')); return isNaN(n) ? NaN : n; };
+const veldBedrag = n => Number(n).toFixed(2).replace('.', ',');
+const somDelen = ds => Math.round(ds.reduce((t, d) => t + (d.bedrag || 0), 0) * 100) / 100;
+const perMaand = x => x.periode === 'jaar' ? x.bedrag / 12 : x.bedrag;
+const KLEUREN = ['potje-1', 'potje-2', 'potje-3', 'potje-4', 'potje-5', 'potje-6', 'potje-7', 'potje-8'];
+
+const S = { data: null, tab: 'samen', sub: null, swipeOpen: null, klapOpen: new Set(), delen: null };
+const D = () => S.data;
+let IK = ''; // wie de app opent; komt van het loket
+
+/* ---------- Opslag: optimistisch (Kage Syztem, hoofdstuk 6) ---------- */
+const LOKAAL = 'kravskas-stand';
+let bezig = 0, teller = 0, zeker = ''; // zeker = de laatste stand die het loket bevestigde
+function ontvang(nieuw) {
+  const tekst = JSON.stringify(nieuw);
+  zeker = tekst; S.data = nieuw; IK = nieuw.ik;
+  if (window.API_MODUS) try { localStorage.setItem(LOKAAL, tekst); } catch (e) {}
+  teken();
+}
+const SKELET_RIJ = '<div class="item"><div class="check"><span class="skelet skelet-rond"></span><span class="skelet skelet-tekst"></span></div></div>';
+function tekenSkelet() { $('#main').innerHTML = [2, 4].map(n => `<h3 class="cat"><span class="skelet skelet-kop"></span></h3><div class="items">${SKELET_RIJ.repeat(n)}</div>`).join(''); }
+function laad() {
+  let l = null;
+  if (window.API_MODUS) try { l = JSON.parse(localStorage.getItem(LOKAAL)); } catch (e) {}
+  if (l) { S.data = l; IK = l.ik; zeker = JSON.stringify(l); teken(); } else { $('#actieknop').hidden = true; tekenSkelet(); }
+  LOKET('getState').then(s => { if (!bezig) ontvang(s); })
+    .catch(e => { if (!S.data) $('#main').innerHTML = `<div class="empty"><strong>Laden lukte niet</strong>${esc(e.message)}. Herlaad de pagina.</div>`; });
+}
+function bel(actie, ...args) {
+  bezig++; teller++;
+  LOKET(actie, ...args)
+    .then(s => { bezig--; zeker = JSON.stringify(s); if (!bezig) ontvang(s); })
+    .catch(e => {
+      bezig--;
+      melding(`Opslaan lukte niet (${e.message}). De wijziging is teruggedraaid.`);
+      if (!bezig && zeker) { S.data = JSON.parse(zeker); teken(); peil(); }
+    });
+}
+/** Haalt op wat de ander intussen veranderde. */
+function peil() {
+  if (!S.data || bezig || document.visibilityState !== 'visible' || !window.API_MODUS) return;
+  const t = teller;
+  LOKET('getState').then(s => { if (!bezig && t === teller && JSON.stringify(s) !== zeker) ontvang(s); }).catch(() => {});
+}
+setInterval(peil, 15000);
+document.addEventListener('visibilitychange', peil);
+function bewaar(lijst, rijen) {
+  rijen.forEach(r => { const b = D()[lijst].find(x => x.id === r.id); if (b) Object.assign(b, r); else D()[lijst].push({ ...r }); });
+  teken();
+  bel('bewaar', lijst, rijen);
+}
+function verwijder(lijst, ids) {
+  D()[lijst] = D()[lijst].filter(x => !ids.includes(x.id));
+  teken();
+  bel('verwijder', lijst, ids);
+}
+
+/* ---------- Schermen ---------- */
+/* Twee schermen met dezelfde opbouw: Samen en Mij. Het potje Vaste lasten opent een subpagina met de lijst. */
+const VIEWS = { samen: { titel: 'Samen', icoon: 'personen' }, mij: { titel: 'Mij', icoon: 'persoon' } };
+const eigenaar = () => S.tab === 'samen' ? 'samen' : IK;
+const hier = lijst => D()[lijst].filter(x => x.wie === eigenaar());
+function teken() {
+  if (!S.data) return;
+  if (veeg && veeg.actief) { S.uitgesteld = true; return; } // niet onder je vinger vandaan tekenen
+  $('#actieknop').hidden = false;
+  const v = VIEWS[S.tab], sub = S.sub === 'lasten';
+  $('#schakel-titel').textContent = v.titel;
+  $('#schakelaar').hidden = sub;
+  $('#title').hidden = !sub; $('#title').textContent = 'Vaste lasten';
+  $('#terug').hidden = !sub; $('#terug-tekst').textContent = v.titel;
+  $('#schermmenu').innerHTML = Object.entries(VIEWS).map(([id, x]) => `<button type="button" role="menuitem" data-act="tab" data-tab="${id}"${S.tab === id ? ' aria-current="page"' : ''}>${ico(x.icoon)}${x.titel}<span class="n"></span></button>`).join('');
+  $('#actieknop').setAttribute('aria-label', sub ? 'Vaste last toevoegen' : 'Potje toevoegen');
+  if (sub) tekenLasten(); else tekenMaand();
+}
+function ga(tab, sub = null) { S.tab = tab; S.sub = sub; S.swipeOpen = null; menuDicht(); teken(); $('#scroller').scrollTop = 0; }
+
+const kern = (b, i) => `<div><b>${b}</b><i>${i}</i></div>`;
+/** Rij met vegen (Syztem A5): de prullenbak, met `wijzig` ook het potlood ervoor. */
+const veegRij = (key, inhoud, act, id, label, { wijzig = '', klasse = 'item' } = {}) => `<div class="swipe${S.swipeOpen === key ? ' open' : ''}" data-key="${key}" style="--n:${wijzig ? 2 : 1}"><div class="swipe-acties">${wijzig ? `<button type="button" class="swipe-wk" style="--c:var(--wijzig)" data-act="${wijzig}" data-id="${id}" aria-label="Aanpassen">${ico('potlood')}</button>` : ''}<button type="button" class="swipe-weg" data-act="${act}" data-id="${id}" aria-label="${esc(label)}">${ico('prullenbak')}</button></div><div class="${klasse} swipe-kaart">${inhoud}</div></div>`;
+
+const som = (ls, f) => ls.reduce((t, x) => t + (Number(f(x)) || 0), 0);
+const jaarMeta = x => x.periode === 'jaar' ? `<span class="pmeta">per jaar · ${euro(perMaand(x))} per maand</span>` : '';
+const potRij = (act, id, emoji, kleur, naam, bedrag) => `<button type="button" class="check" data-act="${act}" data-id="${id}"><span class="lead emoji"${kleur ? ` style="--c:var(--${kleur})"` : ''}>${esc(emoji)}</span><span class="pname">${esc(naam)}</span><span class="getal">${euroRond(bedrag)}</span><span class="chevr"></span></button>`;
+
+/** Inkomsten. Bijdragen horen vast bij Samen: je eigen bijdrage pas je aan, die van de ander zie je alleen. */
+function inkomstRij(x) {
+  const inhoud = naam => `<span><span class="pname">${esc(naam)}</span>${jaarMeta(x)}</span><span class="getal">${euroRond(x.bedrag)}</span>`;
+  if (x.bijdrage) return x.bijdrage === IK
+    ? `<button type="button" class="item" data-act="bijdrage-open"><span class="check zonder-voor">${inhoud('Jouw bijdrage')}</span></button>`
+    : `<div class="item"><div class="check zonder-voor">${inhoud('Bijdrage ' + (D().namen[x.bijdrage] || ''))}</div></div>`;
+  return veegRij('i' + x.id, `<button type="button" class="check zonder-voor" data-act="inkomst-open" data-id="${x.id}">${inhoud(x.naam)}</button>`, 'inkomst-weg', x.id, x.naam + ' weghalen');
+}
+const mijnBijdrage = () => D().inkomsten.find(x => x.bijdrage === IK) || { id: 'b-' + IK, bedrag: 0 };
+
+/** Vaste rij tussen de potjes (niet weg te halen): vegen geeft dezelfde actie als een tik. */
+const vasteRij = (key, act, icoon, kleur, label, inhoud) => `<div class="swipe${S.swipeOpen === key ? ' open' : ''}" data-key="${key}" style="--n:1"><div class="swipe-acties"><button type="button" class="swipe-wk" style="--c:var(${kleur})" data-act="${act}" aria-label="${label}">${ico(icoon)}</button></div><div class="item swipe-kaart">${inhoud}</div></div>`;
+
+/* ★ Samen en Mij: wat komt erin, wat gaat eruit, wat is er over (per maand). */
+function tekenMaand() {
+  const ink = hier('inkomsten').sort((a, b) => !!a.bijdrage - !!b.bijdrage), ps = hier('potjes'), mij = S.tab === 'mij';
+  const vast = som(hier('lasten'), perMaand), bijdrage = mij ? mijnBijdrage().bedrag : 0;
+  const erin = som(ink, perMaand), eruit = som(ps, p => p.budget) + vast + bijdrage, over = erin - eruit;
+  const deel = erin ? Math.round(eruit / erin * 100) : 0;
+  const uitleg = !erin ? 'Voeg toe wat erin komt' : over < 0 ? 'Er gaat meer uit dan erin komt' : `${deel}% heeft een plek`;
+  $('#main').innerHTML = `<div class="getallen">${kern(euroRond(erin), 'erin')}${kern(euroRond(eruit), 'eruit')}</div>
+    <h3 class="cat">Per maand</h3><div class="items"><div class="item"><div class="check zonder-voor"><span><span class="pname">${over < 0 ? 'Tekort' : 'Over'}</span><span class="balk"${over < 0 ? ' style="--c:var(--accent)"' : ''}><i style="width:${over < 0 ? 100 : deel}%"></i></span><span class="pmeta">${uitleg}</span></span><span class="getal">${euroRond(Math.abs(over))}</span></div></div></div>
+    <h3 class="cat">Erin</h3><div class="items">${ink.map(inkomstRij).join('')}${actieRij('inkomst-nieuw', 'Inkomsten toevoegen')}</div>
+    <h3 class="cat">Eruit</h3><div class="items">${mij ? vasteRij('bijdrage', 'bijdrage-open', 'potlood', '--wijzig', 'Bijdrage aanpassen', potRij('bijdrage-open', '', '🤝', '', 'Bijdrage aan samen', bijdrage)) : ''}${vasteRij('vast', 'lasten-open', 'pijl-rechts', '--veeg-open', 'Vaste lasten openen', potRij('lasten-open', '', '💼', 'potje-1', 'Vaste lasten', vast))}${ps.map(p => veegRij('p' + p.id, potRij('potje-open', p.id, p.emoji, p.kleur, p.naam, p.budget), 'potje-weg', p.id, p.naam + ' weghalen')).join('')}</div>`;
+}
+
+/** Gewone last: tik = aanpassen. Last met onderdelen: uitklaprij (Syztem G), tik = openklappen, aanpassen via vegen. */
+function lastRij(x) {
+  const open = S.klapOpen.has(x.id), weg = x.naam + ' weghalen';
+  const kop = `<span><span class="pname">${esc(x.naam)}</span>${jaarMeta(x)}</span><span class="getal">${euro(x.bedrag)}</span>`;
+  if (!x.delen) return veegRij('l' + x.id, `<button type="button" class="check zonder-voor" data-act="last-open" data-id="${x.id}">${kop}</button>`, 'last-weg', x.id, weg);
+  return veegRij('l' + x.id, `<button type="button" class="check zonder-voor" data-act="last-klap" data-id="${x.id}" aria-expanded="${open}">${kop}<span class="chevr klap"></span></button>
+    <ul class="items klap-inhoud"${open ? '' : ' hidden'}>${x.delen.map(d => `<li class="item"><div class="check zonder-voor"><span class="pname">${esc(d.naam)}</span><span class="getal">${euro(d.bedrag)}</span></div></li>`).join('')}</ul>`, 'last-weg', x.id, weg, { wijzig: 'last-open', klasse: 'klaprij' });
+}
+
+/* ★ Vaste lasten (subpagina van Samen of Mij): wat er elke maand afgaat, per groep. */
+function tekenLasten() {
+  const ls = hier('lasten'), maand = ls.reduce((t, x) => t + perMaand(x), 0);
+  let h = `<div class="getallen">${kern(euro(maand), 'per maand')}${kern(euroRond(maand * 12), 'per jaar')}</div>`;
+  const groepen = [...new Set(ls.map(x => x.groep || 'Overig'))];
+  groepen.forEach(g => {
+    h += `<h3 class="cat">${esc(g)}</h3><div class="items">${ls.filter(x => (x.groep || 'Overig') === g).map(lastRij).join('')}</div>`;
+  });
+  if (!ls.length) h += `<div class="empty"><strong>Nog geen vaste lasten</strong>Voeg je abonnementen en verzekeringen toe met de plus.</div>`;
+  $('#main').innerHTML = h;
+}
+
+/* ================= Vensters ================= */
+function openSheet(html) { $('#venster-inhoud').innerHTML = html; $('#venster').hidden = false; $('#venster .sheet').focus(); }
+function sluitSheet() { $('#venster').hidden = true; }
+let toastTimer, toastActie;
+/** Melding (Syztem V3): 3,5 s; met een knop 5 s. */
+function melding(tekst, knop, actie) {
+  $('#toast-text').textContent = tekst;
+  const b = $('#toast-btn'); b.hidden = !knop; b.textContent = knop || '';
+  toastActie = actie || null;
+  $('#toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('#toast').classList.remove('show'); toastActie = null; }, knop ? 5000 : 3500);
+}
+$('#toast-btn').onclick = () => { const a = toastActie; toastActie = null; $('#toast').classList.remove('show'); if (a) a(); };
+
+/** Van wie: samen of van jezelf; nieuw volgt het scherm. */
+function wieKeuze(x) {
+  const wie = x ? x.wie : eigenaar();
+  return `<div class="lbl"><span>Van wie</span><div class="keuzepil in-venster" role="radiogroup" aria-label="Van wie">${[['samen', 'Samen'], [IK, 'Mij']].map(([v, t]) => `<button type="button" class="${wie === v ? 'gekozen' : ''}" data-act="wie" data-wie="${v}" role="radio" aria-checked="${wie === v}">${t}</button>`).join('')}</div></div>`;
+}
+const vaakKeuze = x => `<div class="lbl"><span>Hoe vaak</span><div class="keuzepil in-venster" role="radiogroup" aria-label="Hoe vaak">${[['maand', 'Elke maand'], ['jaar', 'Elk jaar']].map(([v, t]) => `<button type="button" class="${(x ? x.periode : 'maand') === v ? 'gekozen' : ''}" data-act="periode" data-periode="${v}" role="radio" aria-checked="${(x ? x.periode : 'maand') === v}">${t}</button>`).join('')}</div></div>`;
+const naamVeld = (x, voorbeeld) => `<label class="lbl"><span>Naam</span><input class="field" id="f-naam" value="${esc(x ? x.naam : '')}" placeholder="${voorbeeld}" autocomplete="off"></label>`;
+const bedragVeld = (x, label = 'Bedrag') => `<label class="lbl"><span>${label}</span><input class="field" id="f-bedrag" inputmode="decimal" value="${x ? veldBedrag(x.bedrag) : ''}" placeholder="€0,00"></label>`;
+const bewaarKnop = (act, id, tekst) => `<div class="acts"><button type="button" class="btn wide" data-act="${act}" data-id="${id}">${tekst}</button></div>`;
+function inkomstVenster(x) {
+  openSheet(`<h4>${x ? 'Inkomsten' : 'Nieuwe inkomsten'}</h4>${naamVeld(x, 'Bijv. Salaris')}${bedragVeld(x)}${wieKeuze(x)}${vaakKeuze(x)}${bewaarKnop('inkomst-bewaar', x ? x.id : '', x ? 'Opslaan' : 'Inkomsten toevoegen')}`);
+}
+function bijdrageVenster() { openSheet(`<h4>Jouw bijdrage</h4>${bedragVeld(mijnBijdrage(), 'Per maand naar samen')}${bewaarKnop('bijdrage-bewaar', '', 'Opslaan')}`); }
+function potjeVenster(p) {
+  const k = p ? p.kleur : KLEUREN[D().potjes.length % KLEUREN.length];
+  openSheet(`<h4>${p ? 'Potje' : 'Nieuw potje'}</h4>
+    <div class="titel-met-lead lbl"><input class="lead groot" id="f-emoji" value="${esc(p ? p.emoji : '')}" placeholder="+" maxlength="4" aria-label="Emoji" style="--c:var(--${k})"><label><input class="field" id="f-naam" value="${esc(p ? p.naam : '')}" placeholder="Naam" autocomplete="off" aria-label="Naam"></label></div>
+    <label class="lbl"><span>Budget per maand</span><input class="field" id="f-bedrag" inputmode="decimal" value="${p ? String(p.budget).replace('.', ',') : ''}" placeholder="€0"></label>
+    ${wieKeuze(p)}
+    <div class="lbl"><span>Kleur</span><div class="keuzepil kleuren in-venster" role="radiogroup" aria-label="Kleur">${KLEUREN.map(c => `<button type="button" class="${c === k ? 'gekozen' : ''}" data-act="kleur" data-kleur="${c}" role="radio" aria-checked="${c === k}" aria-label="Kleur ${c.split('-')[1]}"><span class="lead vol" style="--c:var(--${c})"></span></button>`).join('')}</div></div>
+    <div class="acts"><button type="button" class="btn wide" data-act="potje-bewaar" data-id="${p ? p.id : ''}">${p ? 'Opslaan' : 'Potje toevoegen'}</button></div>`);
+}
+/* Bedrag in het venster: één veld, of de onderdelen met hun som. S.delen = de onderdelen die je nu bewerkt (null = één bedrag). */
+const actieRij = (act, tekst) => `<button type="button" class="item actie" data-act="${act}"><span class="check"><span class="tick plus">${ico('plus', 'class="uit" aria-hidden="true"')}</span><span class="pname">${tekst}</span></span></button>`;
+function bedragHtml(tekst = '') {
+  if (!S.delen) return `<label class="lbl"><span>Bedrag</span><input class="field" id="f-bedrag" inputmode="decimal" value="${esc(tekst)}" placeholder="€0,00"></label>
+    <div class="lbl"><div class="items">${actieRij('deel-nieuw', 'Opsplitsen in onderdelen')}</div></div>`;
+  return `<div class="lbl"><span>Onderdelen</span><div class="items">${S.delen.map((d, i) => `<div class="item"><div class="check bewerk"><button type="button" class="vinkknop" data-act="deel-weg" data-id="${i}" aria-label="${esc(d.naam || 'Onderdeel')} weghalen"><span class="tick min">${ico('min', 'aria-hidden="true"')}</span></button><input class="field kaal" data-deel="naam" value="${esc(d.naam)}" placeholder="Naam" autocomplete="off" aria-label="Naam onderdeel"><input class="field klein" data-deel="bedrag" inputmode="decimal" value="${esc(d.tekst)}" placeholder="0,00" aria-label="Bedrag onderdeel"></div></div>`).join('')}
+    ${actieRij('deel-nieuw', 'Onderdeel toevoegen')}<div class="item"><div class="check zonder-voor"><span class="pname">Totaal</span><span class="getal" id="f-totaal">${euro(somDelen(S.delen))}</span></div></div></div></div>`;
+}
+/** Neemt over wat er nu in de velden staat. */
+function leesDelen() {
+  const namen = $$('[data-deel="naam"]'), bedragen = $$('[data-deel="bedrag"]');
+  S.delen = namen.map((n, i) => ({ naam: n.value.trim(), tekst: bedragen[i].value.trim(), bedrag: leesBedrag(bedragen[i].value) }));
+}
+function tekenBedrag(tekst) { $('#f-bedragvak').innerHTML = bedragHtml(tekst); }
+function lastVenster(x) {
+  S.delen = x && x.delen ? x.delen.map(d => ({ ...d, tekst: veldBedrag(d.bedrag) })) : null;
+  const groepen = [...new Set(D().lasten.map(y => y.groep).filter(Boolean))];
+  openSheet(`<h4>${x ? 'Vaste last' : 'Nieuwe vaste last'}</h4>
+    <label class="lbl"><span>Naam</span><input class="field" id="f-naam" value="${esc(x ? x.naam : '')}" placeholder="Bijv. Netflix" autocomplete="off"></label>
+    <div id="f-bedragvak">${bedragHtml(x ? veldBedrag(x.bedrag) : '')}</div>
+    ${wieKeuze(x)}
+    ${vaakKeuze(x)}
+    <label class="lbl"><span>Groep</span><input class="field" id="f-groep" list="groepen" value="${esc(x ? x.groep : '')}" placeholder="Bijv. Streaming" autocomplete="off"><datalist id="groepen">${groepen.map(g => `<option value="${esc(g)}">`).join('')}</datalist></label>
+    <div class="acts"><button type="button" class="btn wide" data-act="last-bewaar" data-id="${x ? x.id : ''}">${x ? 'Opslaan' : 'Vaste last toevoegen'}</button></div>`);
+}
+const kiesIn = (b, attr) => { $$('button', b.parentElement).forEach(x => { x.classList.toggle('gekozen', x === b); x.setAttribute('aria-checked', x === b); }); };
+
+/* ================= Acties ================= */
+const ACTIES = {
+  tab: b => ga(b.dataset.tab),
+  terug: () => ga(S.tab),
+  'lasten-open': () => ga(S.tab, 'lasten'),
+  sluit: sluitSheet,
+  nieuw: () => S.sub === 'lasten' ? lastVenster(null) : potjeVenster(null),
+  'inkomst-nieuw': () => inkomstVenster(null),
+  'inkomst-open': (b, id) => inkomstVenster(D().inkomsten.find(x => x.id === id)),
+  'inkomst-weg': (b, id) => weg('inkomsten', id),
+  'inkomst-bewaar': (b, id) => {
+    const naam = $('#f-naam').value.trim(), bedrag = leesBedrag($('#f-bedrag').value);
+    if (!naam) return melding('Geef de inkomsten een naam.');
+    if (isNaN(bedrag) || !$('#f-bedrag').value.trim()) return melding('Vul een bedrag in.');
+    bewaarIn('inkomsten', id, { naam, bedrag, periode: $('.keuzepil .gekozen[data-periode]').dataset.periode, wie: $('.keuzepil .gekozen[data-wie]').dataset.wie });
+  },
+  'bijdrage-open': () => { sluitVeeg(); bijdrageVenster(); },
+  'bijdrage-bewaar': () => {
+    const bedrag = leesBedrag($('#f-bedrag').value || '0');
+    if (isNaN(bedrag)) return melding('Dat bedrag snap ik niet.');
+    sluitSheet(); bewaar('inkomsten', [{ id: mijnBijdrage().id, bedrag }]);
+  },
+  'potje-open': (b, id) => potjeVenster(D().potjes.find(p => p.id === id)),
+  'last-open': (b, id) => { sluitVeeg(); lastVenster(D().lasten.find(x => x.id === id)); },
+  kleur: b => { kiesIn(b); $('#f-emoji').style.setProperty('--c', `var(--${b.dataset.kleur})`); },
+  'last-klap': (b, id) => { const open = !S.klapOpen.has(id); S.klapOpen[open ? 'add' : 'delete'](id); b.setAttribute('aria-expanded', open); b.nextElementSibling.hidden = !open; },
+  'deel-nieuw': () => {
+    const leeg = { naam: '', tekst: '', bedrag: 0 };
+    if (S.delen) { leesDelen(); S.delen.push(leeg); }
+    else { const t = $('#f-bedrag').value.trim(); S.delen = [{ naam: '', tekst: t, bedrag: leesBedrag(t) }, leeg]; } // het bedrag dat er stond wordt het eerste onderdeel
+    tekenBedrag();
+    const leegVeld = $$('[data-deel="naam"]').find(n => !n.value); if (leegVeld) leegVeld.focus();
+  },
+  'deel-weg': (b, i) => {
+    leesDelen(); S.delen.splice(Number(i), 1);
+    if (S.delen.length > 1) return tekenBedrag();
+    const t = S.delen[0].tekst; S.delen = null; tekenBedrag(t); // één onderdeel over = weer een gewoon bedrag
+  },
+  periode: b => kiesIn(b),
+  wie: b => kiesIn(b),
+
+  'potje-bewaar': (b, id) => {
+    const naam = $('#f-naam').value.trim(), budget = leesBedrag($('#f-bedrag').value || '0');
+    if (!naam) return melding('Geef het potje een naam.');
+    if (isNaN(budget)) return melding('Dat bedrag snap ik niet.');
+    const p = { naam, budget, emoji: $('#f-emoji').value.trim(), kleur: $('.keuzepil.kleuren .gekozen').dataset.kleur, wie: $('.keuzepil .gekozen[data-wie]').dataset.wie };
+    bewaarIn('potjes', id, p);
+  },
+  'last-bewaar': (b, id) => {
+    const naam = $('#f-naam').value.trim();
+    if (!naam) return melding('Geef de vaste last een naam.');
+    let bedrag, delen = null;
+    if (S.delen) {
+      leesDelen();
+      const ds = S.delen.filter(d => d.naam || d.tekst); // lege rijen tellen niet mee
+      if (ds.length < 2) return melding('Vul minstens twee onderdelen in.');
+      if (ds.some(d => !d.naam)) return melding('Geef elk onderdeel een naam.');
+      if (ds.some(d => !d.tekst || isNaN(d.bedrag))) return melding('Vul bij elk onderdeel een bedrag in.');
+      delen = ds.map(d => ({ naam: d.naam, bedrag: d.bedrag })); bedrag = somDelen(delen);
+    } else {
+      bedrag = leesBedrag($('#f-bedrag').value);
+      if (isNaN(bedrag) || !$('#f-bedrag').value.trim()) return melding('Vul een bedrag in.');
+    }
+    const x = { naam, bedrag, delen, groep: $('#f-groep').value.trim(), periode: $('.keuzepil .gekozen[data-periode]').dataset.periode, wie: $('.keuzepil .gekozen[data-wie]').dataset.wie };
+    bewaarIn('lasten', id, x);
+  },
+  'potje-weg': (b, id) => weg('potjes', id),
+  'last-weg': (b, id) => weg('lasten', id)
+};
+/** Nieuw of gewijzigd opslaan; hoort het bij het andere scherm, dan zegt een melding waar het staat. */
+function bewaarIn(lijst, id, x) {
+  sluitSheet();
+  if (id && !D()[lijst].some(y => y.id === id)) return melding(`${x.naam} is intussen weggehaald.`);
+  bewaar(lijst, [{ id: id || nieuwId(), ...x }]);
+  if (x.wie !== eigenaar()) melding(`${x.naam} staat nu bij ${x.wie === 'samen' ? 'Samen' : 'Mij'}.`);
+}
+/** Weghalen met "Ongedaan maken" (Syztem V3). */
+function weg(lijst, id) {
+  const x = D()[lijst].find(y => y.id === id); if (!x) return;
+  S.swipeOpen = null; verwijder(lijst, [id]);
+  melding(`${x.naam} weggehaald.`, 'Ongedaan maken', () => bewaar(lijst, [x]));
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]');
+  if (!b || b.disabled) return;
+  const f = ACTIES[b.dataset.act];
+  if (f) { e.preventDefault(); f(b, b.dataset.id); }
+});
+document.addEventListener('input', e => { if (e.target.dataset.deel === 'bedrag') { leesDelen(); $('#f-totaal').textContent = euro(somDelen(S.delen)); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#venster').hidden) sluitSheet(); });
+
+/* ---------- Vegen naar links (Kage Syztem A5) ---------- */
+let veeg = null, klikOnderdrukken = false;
+const breedte = sw => [...$('.swipe-acties', sw).children].reduce((t, b) => t + b.offsetWidth, 0) || 72;
+function sluitVeeg() { if (!S.swipeOpen) return; S.swipeOpen = null; $$('.swipe.open').forEach(x => x.classList.remove('open')); }
+document.addEventListener('pointerdown', e => {
+  const sw = e.target.closest('.swipe');
+  if (e.target.closest('.swipe-acties')) return;
+  if (!sw) { sluitVeeg(); return; }
+  if (S.swipeOpen && S.swipeOpen !== sw.dataset.key) sluitVeeg();
+  veeg = { el: sw, kaart: $('.swipe-kaart', sw), x: e.clientX, y: e.clientY, id: e.pointerId, start: sw.classList.contains('open') ? -breedte(sw) : 0, t: 0, actief: false };
+});
+document.addEventListener('pointermove', e => {
+  if (!veeg || e.pointerId !== veeg.id) return;
+  const dx = e.clientX - veeg.x, dy = e.clientY - veeg.y;
+  if (!veeg.actief) {
+    if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      veeg.actief = true; veeg.el.classList.add('bezig'); veeg.kaart.style.transition = 'none';
+      try { veeg.el.setPointerCapture(e.pointerId); } catch (err) {}
+    } else if (Math.abs(dy) > 10) { veeg = null; return; } else return;
+  }
+  let t = veeg.start + dx; if (t > 0) t = t / 4;
+  veeg.t = Math.max(t, -veeg.el.offsetWidth);
+  veeg.kaart.style.transform = `translateX(${veeg.t}px)`;
+});
+function eindVeeg(e) {
+  if (!veeg || e.pointerId !== veeg.id) return;
+  const v = veeg; veeg = null;
+  if (!v.actief) return;
+  klikOnderdrukken = true; setTimeout(() => { klikOnderdrukken = false; }, 60);
+  v.kaart.style.transition = ''; v.kaart.style.transform = ''; v.el.classList.remove('bezig');
+  if (v.t < -breedte(v.el) / 2) { S.swipeOpen = v.el.dataset.key; v.el.classList.add('open'); }
+  else { if (S.swipeOpen === v.el.dataset.key) S.swipeOpen = null; v.el.classList.remove('open'); }
+  if (S.uitgesteld) { S.uitgesteld = false; teken(); }
+}
+document.addEventListener('pointerup', eindVeeg);
+document.addEventListener('pointercancel', eindVeeg);
+document.addEventListener('click', e => {
+  if (klikOnderdrukken) { e.preventDefault(); e.stopPropagation(); return; }
+  const sw = e.target.closest('.swipe.open');
+  if (sw && !e.target.closest('.swipe-acties')) { e.preventDefault(); e.stopPropagation(); sluitVeeg(); }
+}, true);
+
+/* ---------- Titel-schakelaar (Kage Syztem K2) ---------- */
+function menuOpen() { $('#schermmenu').hidden = false; $('#schakelaar').setAttribute('aria-expanded', 'true'); }
+function menuDicht() { $('#schermmenu').hidden = true; $('#schakelaar').setAttribute('aria-expanded', 'false'); }
+$('#schakelaar').addEventListener('click', () => { if ($('#schermmenu').hidden) menuOpen(); else menuDicht(); });
+document.addEventListener('click', e => { if (!$('#schermmenu').hidden && !e.target.closest('#schermmenu, #schakelaar')) menuDicht(); }, true);
+$('#scroller').addEventListener('scroll', () => { if (!$('#schermmenu').hidden) menuDicht(); }, { passive: true });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#schermmenu').hidden) menuDicht(); });
+
+laad();
+</script>
+</body>
+</html>

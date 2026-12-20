@@ -1,0 +1,16 @@
+/* =====================================================================
+   Kage Syztem · thema Kravskas · voor 1.7
+   Kleur betekent: het potje. Als accent: het rondje vooraan en de
+   kleurkeuze. Blokken en vaste lasten blijven neutraal.
+   ===================================================================== */
+[data-thema="kravskas"]{
+  --potje-1:var(--terracotta);
+  --potje-2:var(--olijf);
+  --potje-3:var(--lavendel);
+  --potje-4:var(--zeegroen);
+  --potje-5:var(--roze);
+  --potje-6:var(--leisteen);
+  --potje-7:var(--mosterd);
+  --potje-8:var(--wijnrood);
+  /* --merk: niet overschreven, dus --bruin (zoals de andere apps); app-icoon: potje in --op-kleur op bruin */
+}
