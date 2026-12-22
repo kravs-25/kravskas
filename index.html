@@ -205,6 +205,11 @@ const veegRij = (key, inhoud, act, id, label, { wijzig = '', klasse = 'item' } =
 
 const som = (ls, f) => ls.reduce((t, x) => t + (Number(f(x)) || 0), 0);
 const jaarMeta = x => x.periode === 'jaar' ? `<span class="pmeta">per jaar · ${euro(perMaand(x))} per maand</span>` : '';
+/** Bijregel van een vaste last: aanbieder · pakket. Per jaar: het maandbedrag alleen als er verder niets staat. */
+const lastMeta = x => {
+  const d = [x.aanbieder, x.pakket].filter(Boolean);
+  return d.length ? `<span class="pmeta">${esc([...d, ...(x.periode === 'jaar' ? ['per jaar'] : [])].join(' · '))}</span>` : jaarMeta(x);
+};
 const potRij = (act, id, emoji, kleur, naam, bedrag) => `<button type="button" class="check" data-act="${act}" data-id="${id}"><span class="lead emoji"${kleur ? ` style="--c:var(--${kleur})"` : ''}>${esc(emoji)}</span><span class="pname">${esc(naam)}</span><span class="getal">${euroRond(bedrag)}</span><span class="chevr"></span></button>`;
 
 /** Inkomsten. Bijdragen horen vast bij Samen: je eigen bijdrage pas je aan, die van de ander zie je alleen. */
@@ -236,7 +241,7 @@ function tekenMaand() {
 /** Gewone last: tik = aanpassen. Last met onderdelen: uitklaprij (Syztem G), tik = openklappen, aanpassen via vegen. */
 function lastRij(x) {
   const open = S.klapOpen.has(x.id), weg = x.naam + ' weghalen';
-  const kop = `<span><span class="pname">${esc(x.naam)}</span>${jaarMeta(x)}</span><span class="getal">${euro(x.bedrag)}</span>`;
+  const kop = `<span><span class="pname">${esc(x.naam)}</span>${lastMeta(x)}</span><span class="getal">${euro(x.bedrag)}</span>`;
   if (!x.delen) return veegRij('l' + x.id, `<button type="button" class="check zonder-voor" data-act="last-open" data-id="${x.id}">${kop}</button>`, 'last-weg', x.id, weg);
   return veegRij('l' + x.id, `<button type="button" class="check zonder-voor" data-act="last-klap" data-id="${x.id}" aria-expanded="${open}">${kop}<span class="chevr klap"></span></button>
     <ul class="items klap-inhoud"${open ? '' : ' hidden'}>${x.delen.map(d => `<li class="item"><div class="check zonder-voor"><span class="pname">${esc(d.naam)}</span><span class="getal">${euro(d.bedrag)}</span></div></li>`).join('')}</ul>`, 'last-weg', x.id, weg, { wijzig: 'last-open', klasse: 'klaprij' });
@@ -305,15 +310,32 @@ function leesDelen() {
   S.delen = namen.map((n, i) => ({ naam: n.value.trim(), tekst: bedragen[i].value.trim(), bedrag: leesBedrag(bedragen[i].value) }));
 }
 function tekenBedrag(tekst) { $('#f-bedragvak').innerHTML = bedragHtml(tekst); }
+/** Veld met keuzelijst (Syztem .met-keuzelijst): kies wat je eerder invulde, of typ iets nieuws. */
+const keuzeVeld = (k, label, x, voorbeeld) => `<div class="lbl"><span>${label}</span><div class="met-keuzelijst"><input class="field" id="f-${k}" data-keuze="${k}" maxlength="60" value="${esc(x ? x[k] || '' : '')}" placeholder="${voorbeeld}" autocomplete="off" role="combobox" aria-label="${label}" aria-expanded="false" aria-controls="kl-${k}"><div class="items zwevend" id="kl-${k}" role="listbox" aria-label="${label}" hidden></div></div></div>`;
+const KEUZES_MAX = 5;
+function keuzeDicht(behalve) {
+  $$('[data-keuze]').forEach(v => { if (v !== behalve) { $('#kl-' + v.dataset.keuze).hidden = true; v.setAttribute('aria-expanded', 'false'); } });
+}
+function keuzeOpen(veld) {
+  keuzeDicht(veld);
+  const k = veld.dataset.keuze, q = veld.value.trim().toLowerCase(), lijst = $('#kl-' + k);
+  const eerder = [...new Set(D().lasten.map(y => y[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'nl'));
+  const past = eerder.filter(v => v.toLowerCase().includes(q) && v.toLowerCase() !== q).slice(0, KEUZES_MAX);
+  lijst.innerHTML = past.map(v => `<button type="button" class="item" data-act="keuze" data-waarde="${esc(v)}" role="option" aria-selected="false"><span class="check zonder-voor"><span class="pname">${esc(v)}</span></span></button>`).join('');
+  lijst.hidden = !past.length;
+  veld.setAttribute('aria-expanded', String(!!past.length));
+  if (past.length) { lijst.scrollIntoView({ block: 'nearest' }); veld.scrollIntoView({ block: 'nearest' }); }
+}
 function lastVenster(x) {
   S.delen = x && x.delen ? x.delen.map(d => ({ ...d, tekst: veldBedrag(d.bedrag) })) : null;
-  const groepen = [...new Set(D().lasten.map(y => y.groep).filter(Boolean))];
   openSheet(`<h4>${x ? 'Vaste last' : 'Nieuwe vaste last'}</h4>
-    <label class="lbl"><span>Naam</span><input class="field" id="f-naam" value="${esc(x ? x.naam : '')}" placeholder="Bijv. Netflix" autocomplete="off"></label>
+    <label class="lbl"><span>Naam</span><input class="field" id="f-naam" value="${esc(x ? x.naam : '')}" placeholder="Bijv. Scooterverzekering" autocomplete="off"></label>
+    ${keuzeVeld('aanbieder', 'Aanbieder', x, 'Bijv. Centraal Beheer')}
+    <label class="lbl"><span>Pakket</span><input class="field" id="f-pakket" maxlength="60" value="${esc(x ? x.pakket || '' : '')}" placeholder="Bijv. WA+ of Premium" autocomplete="off"></label>
     <div id="f-bedragvak">${bedragHtml(x ? veldBedrag(x.bedrag) : '')}</div>
     ${wieKeuze(x)}
     ${vaakKeuze(x)}
-    <label class="lbl"><span>Groep</span><input class="field" id="f-groep" list="groepen" value="${esc(x ? x.groep : '')}" placeholder="Bijv. Streaming" autocomplete="off"><datalist id="groepen">${groepen.map(g => `<option value="${esc(g)}">`).join('')}</datalist></label>
+    ${keuzeVeld('groep', 'Groep', x, 'Bijv. Streaming')}
     <div class="acts"><button type="button" class="btn wide" data-act="last-bewaar" data-id="${x ? x.id : ''}">${x ? 'Opslaan' : 'Vaste last toevoegen'}</button></div>`);
 }
 const kiesIn = (b, attr) => { $$('button', b.parentElement).forEach(x => { x.classList.toggle('gekozen', x === b); x.setAttribute('aria-checked', x === b); }); };
@@ -358,6 +380,7 @@ const ACTIES = {
   },
   periode: b => kiesIn(b),
   wie: b => kiesIn(b),
+  keuze: b => { b.closest('.met-keuzelijst').querySelector('[data-keuze]').value = b.dataset.waarde; keuzeDicht(); },
 
   'potje-bewaar': (b, id) => {
     const naam = $('#f-naam').value.trim(), budget = leesBedrag($('#f-bedrag').value || '0');
@@ -381,7 +404,7 @@ const ACTIES = {
       bedrag = leesBedrag($('#f-bedrag').value);
       if (isNaN(bedrag) || !$('#f-bedrag').value.trim()) return melding('Vul een bedrag in.');
     }
-    const x = { naam, bedrag, delen, groep: $('#f-groep').value.trim(), periode: $('.keuzepil .gekozen[data-periode]').dataset.periode, wie: $('.keuzepil .gekozen[data-wie]').dataset.wie };
+    const x = { naam, aanbieder: $('#f-aanbieder').value.trim(), pakket: $('#f-pakket').value.trim(), bedrag, delen, groep: $('#f-groep').value.trim(), periode: $('.keuzepil .gekozen[data-periode]').dataset.periode, wie: $('.keuzepil .gekozen[data-wie]').dataset.wie };
     bewaarIn('lasten', id, x);
   },
   'potje-weg': (b, id) => weg('potjes', id),
@@ -407,7 +430,16 @@ document.addEventListener('click', e => {
   if (f) { e.preventDefault(); f(b, b.dataset.id); }
 });
 document.addEventListener('input', e => { if (e.target.dataset.deel === 'bedrag') { leesDelen(); $('#f-totaal').textContent = euro(somDelen(S.delen)); } });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#venster').hidden) sluitSheet(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Tab') keuzeDicht();
+  if (e.key !== 'Escape' || $('#venster').hidden) return;
+  if ($('.met-keuzelijst .zwevend:not([hidden])')) keuzeDicht(); else sluitSheet();
+});
+/* Keuzelijst: open bij het veld en tijdens typen, dicht bij een tik ernaast. Een tik op een keuze laat het toetsenbord staan. */
+document.addEventListener('focusin', e => { if (e.target.dataset.keuze) keuzeOpen(e.target); else if (e.target.matches('input')) keuzeDicht(); });
+document.addEventListener('input', e => { if (e.target.dataset.keuze) keuzeOpen(e.target); });
+document.addEventListener('mousedown', e => { if (e.target.closest('.met-keuzelijst .zwevend')) e.preventDefault(); });
+document.addEventListener('click', e => { if (!e.target.closest('.met-keuzelijst')) keuzeDicht(); });
 
 /* ---------- Vegen naar links (Kage Syztem A5) ---------- */
 let veeg = null, klikOnderdrukken = false;
